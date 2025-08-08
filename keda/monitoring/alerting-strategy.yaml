@@ -1,0 +1,489 @@
+---
+# AlertManager Configuration for KEDA Container Intelligence
+# Provides multi-channel alerting with severity-based routing
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-keda-config
+  namespace: monitoring
+  labels:
+    app: alertmanager
+    component: keda-container-intelligence
+data:
+  alertmanager.yml: |
+    global:
+      smtp_smarthost: 'localhost:587'
+      smtp_from: 'alerts@skuber-plus.io'
+      smtp_auth_username: 'alerts@skuber-plus.io'
+      resolve_timeout: 10m
+
+    # Routing configuration with severity-based channels
+    route:
+      group_by: ['alertname', 'cluster', 'component']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+      receiver: 'default'
+      routes:
+      # CRITICAL: Immediate notification via multiple channels
+      - match:
+          severity: critical
+        receiver: 'critical-alerts'
+        group_wait: 10s
+        repeat_interval: 30m
+        routes:
+        # Webhook specific critical alerts
+        - match:
+            component: webhook
+        receiver: 'webhook-critical'
+        # Security violations - immediate escalation
+        - match:
+            violation_type: policy
+        receiver: 'security-team'
+      
+      # WARNING: Standard notification channels
+      - match:
+          severity: warning
+        receiver: 'warning-alerts'
+        group_wait: 2m
+        repeat_interval: 2h
+        
+      # Container Intelligence specific alerts
+      - match:
+          component: intelligence
+        receiver: 'ai-team'
+        routes:
+        # Accuracy degradation alerts
+        - match:
+            accuracy: detection
+        receiver: 'model-team'
+
+    # Inhibition rules to reduce alert noise
+    inhibit_rules:
+    # Inhibit warning alerts when critical alerts are firing
+    - source_match:
+        severity: 'critical'
+      target_match:
+        severity: 'warning'
+      equal: ['alertname', 'cluster']
+    
+    # Inhibit webhook performance alerts when webhook is down
+    - source_match:
+        alertname: 'KEDAWebhookDown'
+      target_match:
+        component: 'webhook'
+      equal: ['instance']
+
+    # Receiver definitions with multi-channel support
+    receivers:
+    # Default low-priority receiver
+    - name: 'default'
+      email_configs:
+      - to: 'devops@skuber-plus.io'
+        subject: '[KEDA] {{ .GroupLabels.alertname }}'
+        body: |
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Cluster: {{ .Labels.cluster }}
+          Severity: {{ .Labels.severity }}
+          {{ end }}
+
+    # Critical alerts - multiple channels with immediate escalation
+    - name: 'critical-alerts'
+      email_configs:
+      - to: 'sre-oncall@skuber-plus.io'
+        subject: '🚨 CRITICAL: {{ .GroupLabels.alertname }}'
+        body: |
+          CRITICAL ALERT - IMMEDIATE ACTION REQUIRED
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Impact: {{ .Annotations.impact }}
+          Runbook: {{ .Annotations.runbook_url }}
+          Cluster: {{ .Labels.cluster }}
+          Time: {{ .StartsAt }}
+          {{ end }}
+        headers:
+          Priority: 'urgent'
+      
+      slack_configs:
+      - api_url: 'SLACK_WEBHOOK_URL'
+        channel: '#alerts-critical'
+        title: '🚨 Critical Alert: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          *{{ .Annotations.summary }}*
+          {{ .Annotations.description }}
+          
+          *Cluster:* {{ .Labels.cluster }}
+          *Component:* {{ .Labels.component }}
+          *Severity:* {{ .Labels.severity }}
+          *Runbook:* {{ .Annotations.runbook_url }}
+          {{ end }}
+        color: 'danger'
+      
+      webhook_configs:
+      - url: 'https://api.pagerduty.com/integration/PAGERDUTY_KEY/enqueue'
+        send_resolved: true
+
+    # Webhook-specific critical alerts
+    - name: 'webhook-critical'
+      email_configs:
+      - to: 'k8s-admins@skuber-plus.io'
+        subject: '🚨 WEBHOOK CRITICAL: {{ .GroupLabels.alertname }}'
+        body: |
+          KEDA WEBHOOK CRITICAL FAILURE
+          
+          {{ range .Alerts }}
+          Alert: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Impact: Pod scheduling may be affected
+          
+          Immediate Actions:
+          1. Check webhook pod status
+          2. Verify TLS certificates
+          3. Check admission controller configuration
+          
+          Runbook: {{ .Annotations.runbook_url }}
+          {{ end }}
+      
+      slack_configs:
+      - api_url: 'SLACK_WEBHOOK_URL'
+        channel: '#k8s-webhooks'
+        title: '🚨 Webhook Down: {{ .GroupLabels.alertname }}'
+        text: |
+          KEDA Container Intelligence webhook is experiencing critical issues
+          
+          {{ range .Alerts }}
+          *Issue:* {{ .Annotations.summary }}
+          *Details:* {{ .Annotations.description }}
+          *Cluster:* {{ .Labels.cluster }}
+          {{ end }}
+
+    # Security team alerts for policy violations
+    - name: 'security-team'
+      email_configs:
+      - to: 'security@skuber-plus.io'
+        subject: '⚠️ SECURITY: {{ .GroupLabels.alertname }}'
+        body: |
+          SECURITY VIOLATION DETECTED
+          
+          {{ range .Alerts }}
+          Violation: {{ .Annotations.summary }}
+          Details: {{ .Annotations.description }}
+          Source: {{ .Labels.source_ip }}
+          Severity: {{ .Labels.severity }}
+          Action Required: {{ .Annotations.action }}
+          {{ end }}
+      
+      webhook_configs:
+      - url: 'https://security-siem.skuber-plus.io/webhook'
+        send_resolved: true
+
+    # Warning level alerts
+    - name: 'warning-alerts'
+      email_configs:
+      - to: 'platform@skuber-plus.io'
+        subject: '⚠️ WARNING: {{ .GroupLabels.alertname }}'
+        body: |
+          {{ range .Alerts }}
+          Warning: {{ .Annotations.summary }}
+          Description: {{ .Annotations.description }}
+          Cluster: {{ .Labels.cluster }}
+          Recommendation: {{ .Annotations.recommendation }}
+          {{ end }}
+      
+      slack_configs:
+      - api_url: 'SLACK_WEBHOOK_URL'
+        channel: '#platform-alerts'
+        title: 'Warning: {{ .GroupLabels.alertname }}'
+        text: |
+          {{ range .Alerts }}
+          *{{ .Annotations.summary }}*
+          {{ .Annotations.description }}
+          
+          *Cluster:* {{ .Labels.cluster }}
+          {{ end }}
+        color: 'warning'
+
+    # AI/ML team for Container Intelligence issues
+    - name: 'ai-team'
+      email_configs:
+      - to: 'ai-platform@skuber-plus.io'
+        subject: '🤖 AI Alert: {{ .GroupLabels.alertname }}'
+        body: |
+          Container Intelligence Alert
+          
+          {{ range .Alerts }}
+          Issue: {{ .Annotations.summary }}
+          Details: {{ .Annotations.description }}
+          Component: {{ .Labels.component }}
+          Accuracy Impact: {{ .Labels.accuracy }}
+          {{ end }}
+
+    # Model team for accuracy/performance issues
+    - name: 'model-team'
+      email_configs:
+      - to: 'ml-ops@skuber-plus.io'
+        subject: '📊 Model Alert: {{ .GroupLabels.alertname }}'
+        body: |
+          Model Performance Alert
+          
+          {{ range .Alerts }}
+          Model Issue: {{ .Annotations.summary }}
+          Current Accuracy: {{ .Labels.accuracy }}
+          Expected: >90%
+          Action: Review detection rules and test cases
+          {{ end }}
+      
+      slack_configs:
+      - api_url: 'SLACK_WEBHOOK_URL'
+        channel: '#ml-ops'
+        title: 'Model Performance: {{ .GroupLabels.alertname }}'
+        text: |
+          Container Intelligence detection accuracy has degraded
+          {{ range .Alerts }}
+          *Current:* {{ .Labels.accuracy }}%
+          *Expected:* >90%
+          {{ end }}
+
+---
+# Prometheus AlertManager Service for multi-cluster federation
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager-federation
+  namespace: monitoring
+  labels:
+    app: alertmanager
+    component: federation
+spec:
+  type: ClusterIP
+  ports:
+  - name: web
+    port: 9093
+    targetPort: 9093
+  - name: cluster
+    port: 9094
+    targetPort: 9094
+  selector:
+    app: alertmanager
+
+---
+# Multi-cluster alert aggregation configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-federation-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: 'hub-cluster'
+        region: 'us-west-2'
+
+    # Federation configuration for multi-cluster alerting
+    scrape_configs:
+    - job_name: 'federate'
+      scrape_interval: 15s
+      honor_labels: true
+      metrics_path: '/federate'
+      params:
+        'match[]':
+          # KEDA Container Intelligence metrics
+          - '{job="keda-container-intelligence-webhook"}'
+          - '{__name__=~"keda_.*"}'
+          - '{__name__=~"container_intelligence_.*"}'
+          - '{__name__=~"skuber_plus_.*"}'
+          # Standard Kubernetes metrics
+          - '{__name__=~"up|kube_.*"}'
+      static_configs:
+      - targets:
+        - 'prometheus-cluster-1.monitoring.svc.cluster.local:9090'
+        - 'prometheus-cluster-2.monitoring.svc.cluster.local:9090'
+        - 'prometheus-cluster-3.monitoring.svc.cluster.local:9090'
+        labels:
+          cluster: 'federated'
+
+    rule_files:
+    - "/etc/prometheus/rules/*.yml"
+
+    alerting:
+      alertmanagers:
+      - static_configs:
+        - targets:
+          - alertmanager:9093
+
+---
+# Enhanced alerting rules with business impact assessment
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: keda-business-impact-alerts
+  namespace: monitoring
+  labels:
+    prometheus: kube-prometheus
+    role: alert-rules
+spec:
+  groups:
+  - name: keda_business_impact.rules
+    interval: 30s
+    rules:
+    # Business Critical - Revenue Impact
+    - alert: KEDAWebhookBusinessCritical
+      expr: |
+        (
+          up{job="keda-container-intelligence-webhook"} == 0
+        ) and on() (
+          count(kube_pod_info{created_by_kind="ReplicaSet"}) > 100
+        )
+      for: 2m
+      labels:
+        severity: critical
+        business_impact: high
+        estimated_cost: "1000_per_hour"
+      annotations:
+        summary: "KEDA webhook down during high-traffic period"
+        description: "Webhook outage during peak usage - potential revenue impact >$1000/hr"
+        impact: "Pod scheduling failures affecting customer workloads"
+        runbook_url: "https://docs.skuber-plus.io/runbooks/webhook-business-critical"
+
+    # Cost Optimization Impact
+    - alert: CostOptimizationRegression
+      expr: |
+        (
+          skuber_plus_keda_efficiency_ratio_percent < 60
+        ) and (
+          increase(skuber_plus_keda_cost_savings_dollars_hourly[1h]) < 50
+        )
+      for: 15m
+      labels:
+        severity: warning
+        business_impact: medium
+        estimated_cost: "500_per_day"
+      annotations:
+        summary: "Container Intelligence cost optimization effectiveness declined"
+        description: "Efficiency ratio below 60%, daily savings impact >$500"
+        recommendation: "Review detection rules and update optimization strategies"
+
+    # SLA Breach Risk
+    - alert: KEDAWebhookSLABreach
+      expr: |
+        histogram_quantile(0.95, rate(keda_webhook_admission_duration_seconds_bucket[5m])) > 0.5
+      for: 10m
+      labels:
+        severity: warning
+        sla_impact: true
+        sla_threshold: "99.9_percent_uptime"
+      annotations:
+        summary: "KEDA webhook approaching SLA breach threshold"
+        description: "95th percentile latency >500ms may breach 99.9% availability SLA"
+        action: "Scale webhook replicas or optimize processing pipeline"
+
+---
+# Alert routing for different business hours
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-schedule-config
+  namespace: monitoring
+data:
+  config.yml: |
+    # Time-based alert routing
+    time_intervals:
+    - name: business-hours
+      time_intervals:
+      - times:
+        - start_time: '09:00'
+          end_time: '17:00'
+        weekdays: ['monday:friday']
+        location: 'America/Los_Angeles'
+    
+    - name: weekend
+      time_intervals:
+      - weekdays: ['saturday', 'sunday']
+    
+    - name: after-hours
+      time_intervals:
+      - times:
+        - start_time: '17:01'
+          end_time: '08:59'
+        weekdays: ['monday:friday']
+
+    # Different routing for business hours vs after-hours
+    route:
+      routes:
+      # Business hours: immediate escalation for critical
+      - match:
+          severity: critical
+        active_time_intervals:
+        - business-hours
+        receiver: 'business-hours-critical'
+        group_wait: 30s
+        repeat_interval: 15m
+
+      # After hours: reduced frequency for non-critical
+      - match:
+          severity: warning
+        active_time_intervals:
+        - after-hours
+        - weekend
+        receiver: 'after-hours-reduced'
+        group_wait: 10m
+        repeat_interval: 4h
+
+---
+# Performance optimization alerts for Container Intelligence
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: keda-performance-optimization
+  namespace: monitoring
+spec:
+  groups:
+  - name: keda_performance.rules
+    rules:
+    # Memory usage optimization
+    - alert: ContainerIntelligenceMemoryOptimization
+      expr: |
+        (
+          container_memory_usage_bytes{pod=~"keda-container-intelligence-webhook.*"} / 
+          container_spec_memory_limit_bytes{pod=~"keda-container-intelligence-webhook.*"}
+        ) * 100 > 80
+      for: 5m
+      labels:
+        severity: info
+        optimization: memory
+      annotations:
+        summary: "Container Intelligence memory usage >80%"
+        recommendation: "Consider increasing memory limits or optimizing detection algorithms"
+
+    # CPU optimization opportunities
+    - alert: ContainerIntelligenceCPUOptimization
+      expr: |
+        rate(container_cpu_usage_seconds_total{pod=~"keda-container-intelligence-webhook.*"}[5m]) * 100 > 70
+      for: 10m
+      labels:
+        severity: info
+        optimization: cpu
+      annotations:
+        summary: "Container Intelligence CPU usage consistently high"
+        recommendation: "Review detection algorithm efficiency or scale horizontally"
+
+    # Detection latency optimization
+    - alert: DetectionLatencyOptimization
+      expr: |
+        histogram_quantile(0.90, rate(keda_container_intelligence_detection_duration_seconds_bucket[5m])) > 0.01
+      for: 5m
+      labels:
+        severity: info
+        optimization: latency
+      annotations:
+        summary: "Container type detection latency >10ms at 90th percentile"
+        recommendation: "Optimize pattern matching algorithms or implement caching"

@@ -1,0 +1,189 @@
+---
+# ServiceMonitor for KEDA Container Intelligence Webhook
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: keda-container-intelligence-webhook
+  namespace: keda-system
+  labels:
+    app: keda-container-intelligence-webhook
+    component: monitoring
+    monitoring.skuber-plus.io/tier: "core"
+    release: prometheus-operator
+spec:
+  selector:
+    matchLabels:
+      app: keda-container-intelligence-webhook
+      component: webhook
+  endpoints:
+  - port: webhook-api
+    path: /metrics
+    scheme: https
+    interval: 15s
+    scrapeTimeout: 10s
+    # TLS configuration for secure metrics collection
+    tlsConfig:
+      caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      serverName: keda-container-intelligence-webhook-service.keda-system.svc.cluster.local
+      insecureSkipVerify: false
+    # Webhook-specific relabeling
+    relabelings:
+    - sourceLabels: [__meta_kubernetes_service_name]
+      targetLabel: service_name
+    - sourceLabels: [__meta_kubernetes_namespace]
+      targetLabel: kubernetes_namespace
+    - sourceLabels: [__meta_kubernetes_pod_name]
+      targetLabel: pod_name
+    - sourceLabels: [__meta_kubernetes_pod_ip]
+      targetLabel: pod_ip
+    metricRelabelings:
+    - sourceLabels: [__name__]
+      regex: 'webhook_.*'
+      targetLabel: component
+      replacement: 'webhook'
+    - sourceLabels: [__name__]
+      regex: 'container_intelligence_.*'
+      targetLabel: component
+      replacement: 'intelligence'
+
+---
+# PodMonitor for detailed pod-level metrics
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: keda-webhook-pods
+  namespace: keda-system
+  labels:
+    app: keda-container-intelligence-webhook
+    component: monitoring
+    monitoring.skuber-plus.io/tier: "detailed"
+spec:
+  selector:
+    matchLabels:
+      app: keda-container-intelligence-webhook
+  podMetricsEndpoints:
+  - port: webhook-api
+    path: /metrics
+    scheme: https
+    interval: 30s
+    scrapeTimeout: 15s
+    tlsConfig:
+      caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      insecureSkipVerify: false
+  namespaceSelector:
+    matchNames:
+    - keda-system
+
+---
+# PrometheusRule for Container Intelligence Alerts
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: keda-container-intelligence-alerts
+  namespace: keda-system
+  labels:
+    app: keda-container-intelligence-webhook
+    component: alerting
+    prometheus: kube-prometheus
+    role: alert-rules
+spec:
+  groups:
+  - name: keda_container_intelligence.rules
+    interval: 30s
+    rules:
+    # Webhook Availability Alerts
+    - alert: KEDAWebhookDown
+      expr: up{job="keda-container-intelligence-webhook"} == 0
+      for: 1m
+      labels:
+        severity: critical
+        component: webhook
+        service: keda-container-intelligence
+      annotations:
+        summary: "KEDA Container Intelligence webhook is down"
+        description: "Webhook {{ $labels.instance }} has been down for more than 1 minute. Pod scheduling will be affected."
+        runbook_url: "https://docs.skuber-plus.io/runbooks/webhook-down"
+
+    # Performance Degradation Alerts  
+    - alert: KEDAWebhookHighLatency
+      expr: histogram_quantile(0.95, webhook_admission_duration_seconds_bucket) > 0.1
+      for: 5m
+      labels:
+        severity: warning
+        component: webhook
+        performance: latency
+      annotations:
+        summary: "KEDA webhook experiencing high latency"
+        description: "95th percentile latency is {{ $value }}s, exceeding 100ms threshold"
+        impact: "Pod creation delays, potential cluster performance impact"
+
+    # Container Intelligence Accuracy Alerts
+    - alert: ContainerIntelligenceAccuracyDrop
+      expr: container_intelligence_detection_accuracy_percent < 90
+      for: 10m
+      labels:
+        severity: warning
+        component: intelligence
+        accuracy: detection
+      annotations:
+        summary: "Container Intelligence detection accuracy below 90%"
+        description: "Current accuracy: {{ $value }}%, expected >90%. May need model updates."
+
+    # Error Rate Alerts
+    - alert: KEDAWebhookHighErrorRate
+      expr: rate(webhook_admission_requests_total{status="error"}[5m]) / rate(webhook_admission_requests_total[5m]) > 0.05
+      for: 3m
+      labels:
+        severity: warning
+        component: webhook
+        errors: rate
+      annotations:
+        summary: "KEDA webhook error rate above 5%"
+        description: "Error rate: {{ $value | humanizePercentage }}"
+
+    # Certificate Expiry Alerts
+    - alert: KEDAWebhookCertExpiringSoon
+      expr: webhook_tls_cert_expiry_seconds - time() < 604800  # 7 days
+      for: 1h
+      labels:
+        severity: warning
+        component: tls
+        certificate: webhook
+      annotations:
+        summary: "KEDA webhook TLS certificate expiring soon"
+        description: "Certificate expires in {{ $value | humanizeDuration }}"
+        action: "Renew webhook TLS certificate"
+
+    # Security Alerts
+    - alert: KEDAWebhookSecurityViolation
+      expr: increase(webhook_security_violations_total[5m]) > 0
+      for: 0s  # Immediate alert
+      labels:
+        severity: critical
+        component: security
+        violation: policy
+      annotations:
+        summary: "Security violation detected in KEDA webhook"
+        description: "{{ $value }} security violations in the last 5 minutes"
+        action: "Investigate security logs immediately"
+
+  - name: keda_container_intelligence_cost.rules
+    interval: 60s
+    rules:
+    # Cost Optimization Metrics Integration with skuber-plus
+    - record: skuber_plus:keda_cost_savings_hourly
+      expr: |
+        (
+          sum(kube_deployment_status_replicas{deployment=~".*"}) -
+          sum(keda_scaledobject_scaling_replicas)
+        ) * 0.05  # $0.05 per replica-hour estimate
+
+    - record: skuber_plus:container_intelligence_efficiency
+      expr: |
+        container_intelligence_mutations_applied_total / 
+        container_intelligence_requests_total * 100
+
+    # Multi-cluster aggregation for skuber-plus Host
+    - record: skuber_plus:cluster_webhook_health
+      expr: |
+        avg_over_time(up{job="keda-container-intelligence-webhook"}[5m])

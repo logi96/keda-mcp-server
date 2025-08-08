@@ -1,0 +1,149 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zero-app-c
+  namespace: default
+  labels:
+    app: zero-app-c
+    tier: standard
+    scaling-type: zero-scaling
+    traffic-pattern: traffic1-entry
+spec:
+  replicas: 0  # Zero scaling target
+  selector:
+    matchLabels:
+      app: zero-app-c
+  template:
+    metadata:
+      labels:
+        app: zero-app-c
+        tier: standard
+        scaling-type: zero-scaling
+        traffic-pattern: traffic1-entry
+    spec:
+      nodeSelector:
+        tier: standard
+      containers:
+      - name: nginx-curl
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            cpu: 50m
+            memory: 64Mi
+        # Fast startup configuration
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 2
+          periodSeconds: 3
+          timeoutSeconds: 2
+        env:
+        - name: SERVICE_NAME
+          value: "zero-app-c"
+        - name: DOWNSTREAM_SERVICE
+          value: "zero-app-d-service.default.svc.cluster.local:8083"
+        # Install curl for internal calls
+        command: ["/bin/sh"]
+        args:
+          - -c
+          - |
+            apk add --no-cache curl && 
+            mkdir -p /usr/share/nginx/html &&
+            cat > /usr/share/nginx/html/index.html << 'EOF'
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Zero App C - Traffic1 Entry</title>
+            </head>
+            <body>
+                <h1>Zero Scaling App C</h1>
+                <p>Status: Zero Scaling Target (Traffic1 Entry Point)</p>
+                <p>Node Tier: standard (worker1)</p>
+                <p>Calls: Pod D via internal service</p>
+                <p>Start Time: $(date)</p>
+                <p><a href="/call-downstream">Test Call to Pod D</a></p>
+                <div id="logs"></div>
+            </body>
+            </html>
+            EOF
+            cat > /usr/share/nginx/html/health << 'EOF'
+            OK
+            EOF
+            # Setup call endpoint
+            cat > /usr/share/nginx/html/call-downstream << 'EOF'
+            <!DOCTYPE html>
+            <html><body>
+            <h2>Calling Downstream Pod D...</h2>
+            <pre id="result"></pre>
+            <script>
+            fetch('/api/call-pod-d')
+              .then(response => response.text())
+              .then(data => document.getElementById('result').innerText = data);
+            </script>
+            </body></html>
+            EOF
+            nginx -g 'daemon off;'
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d/default.conf
+          subPath: nginx.conf
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: zero-app-c-config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zero-app-c-config
+  namespace: default
+data:
+  nginx.conf: |
+    server {
+        listen 80;
+        location / {
+            root /usr/share/nginx/html;
+            index index.html;
+        }
+        location /health {
+            return 200 'OK';
+            add_header Content-Type text/plain;
+        }
+        location /api/call-pod-d {
+            proxy_pass http://keda-add-ons-http-interceptor-proxy.keda-system.svc.cluster.local:8080/status/200;
+            proxy_set_header Host zero-app-d-service.default.svc.cluster.local:8083;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zero-app-c-service
+  namespace: default
+  labels:
+    app: zero-app-c
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8082
+    targetPort: 80
+    protocol: TCP
+  selector:
+    app: zero-app-c

@@ -1,0 +1,57 @@
+# LocalStack Pro EKS 환경 구성 파일
+# KEDA HTTP 복원 테스트를 위한 완전한 환경 설정
+
+version: '3.8'
+
+services:
+  localstack:
+    container_name: localstack-pro-keda
+    image: localstack/localstack-pro:4.5.0
+    ports:
+      - "4566:4566"            # LocalStack Gateway
+      - "443:443"              # HTTPS endpoint
+      - "8080:8080"            # Kubernetes API proxy
+    environment:
+      # LocalStack Pro 인증
+      - LOCALSTACK_AUTH_TOKEN=ls-jiTEfoso-4663-VECu-pATe-SoZa383214bb
+      
+      # 핵심 서비스 활성화
+      - SERVICES=eks,ec2,iam,cloudformation,s3,ecr,sts
+      
+      # EKS 특화 설정
+      - EKS_ENABLED=1
+      - EKS_LOADBALANCER_ENABLED=1
+      - EKS_FARGATE_ENABLED=1
+      
+      # Kubernetes 통합
+      - KUBERNETES_API_ENABLED=1
+      - KUBERNETES_SERVICE_ACCOUNT_ENABLED=1
+      - KUBE_API_SERVER_PORT=6443
+      
+      # 디버깅 및 로깅
+      - DEBUG=1
+      - LS_LOG=debug
+      - DATA_DIR=/tmp/localstack/data
+      
+      # 호스트 네트워킹
+      - DOCKER_HOST=unix:///var/run/docker.sock
+      - HOST_TMP_FOLDER=${TMPDIR:-/tmp}/localstack
+      
+      # 지속성 설정
+      - PERSISTENCE=1
+      
+      # KEDA 특화 기능
+      - LAMBDA_DOCKER_NETWORK=localstack-keda-network
+      
+    volumes:
+      - "${TMPDIR:-/tmp}/localstack:/var/lib/localstack"
+      - "/var/run/docker.sock:/var/run/docker.sock"
+    networks:
+      - localstack-keda-network
+
+networks:
+  localstack-keda-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

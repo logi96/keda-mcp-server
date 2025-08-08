@@ -1,0 +1,261 @@
+# Container Detection Rules Configuration
+# Dynamic rule loading for Container Intelligence extensibility
+
+version: "1.0"
+lastUpdated: "2025-08-08"
+
+detectionRules:
+  # Message Queue Systems
+  - serverType: messagequeue
+    priority: 100
+    patterns:
+      - "rabbitmq:"
+      - "kafka:"
+      - "apache-kafka"
+      - "nats:"
+      - "activemq:"
+      - "pulsar:"
+      - "nsq:"
+      - "zeromq:"
+    description: "Message queue systems (RabbitMQ, Kafka, NATS, ActiveMQ, etc.)"
+    gracefulShutdownCommands:
+      - "rabbitmqctl stop"
+      - "kafka-server-stop.sh"
+      - "nats-server --signal quit"
+      - "activemq stop"
+      - "pkill -SIGTERM -f pulsar"
+
+  # Database Servers
+  - serverType: database
+    priority: 95
+    patterns:
+      - "mysql:"
+      - "postgres:"
+      - "postgresql:"
+      - "mongo:"
+      - "mongodb:"
+      - "redis:"
+      - "mariadb:"
+      - "cassandra:"
+      - "elasticsearch:"
+      - "sqlite"
+      - "clickhouse:"
+      - "influxdb:"
+      - "dynamodb:"
+    description: "Database servers (MySQL, PostgreSQL, MongoDB, Redis, etc.)"
+    gracefulShutdownCommands:
+      - "mysqladmin shutdown"
+      - "pg_ctl stop -D /var/lib/postgresql/data"
+      - "mongod --shutdown"
+      - "redis-cli shutdown"
+      - "nodetool drain && nodetool stopdaemon"
+
+  # JVM Applications
+  - serverType: jvm
+    priority: 90
+    patterns:
+      - "java:"
+      - "openjdk:"
+      - "spring-boot"
+      - "maven:"
+      - "gradle:"
+      - "jdk"
+      - "jre"
+      - "wildfly:"
+      - "jboss:"
+    description: "JVM-based applications (Spring Boot, Java, etc.)"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $JAVA_PID"
+      - "jcmd $JAVA_PID VM.shutdown"
+      - "curl -X POST localhost:8080/actuator/shutdown"
+
+  # Go Applications
+  - serverType: go
+    priority: 85
+    patterns:
+      - "golang:"
+      - "go:"
+      - "gin-"
+      - "echo-"
+      - "fiber-"
+      - "chi-"
+      - "gorilla-"
+      - "go-"
+      - "beego:"
+      - "revel:"
+    description: "Go applications (Gin, Echo, Fiber, Chi, Gorilla/Mux)"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $PID"
+      - "kill -SIGINT $PID"
+      - "pkill -SIGTERM -f 'go run'"
+
+  # Node.js Applications
+  - serverType: nodejs
+    priority: 80
+    patterns:
+      - "node:"
+      - "nodejs:"
+      - "npm:"
+      - "node-"
+      - "/node"
+      - "node_"
+      - "express:"
+      - "nestjs:"
+      - "nextjs:"
+    description: "Node.js applications"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $NODE_PID"
+      - "pm2 stop all"
+      - "npm stop"
+      - "pkill -SIGTERM node"
+
+  # Python Applications
+  - serverType: python
+    priority: 75
+    patterns:
+      - "python:"
+      - "django"
+      - "flask"
+      - "fastapi"
+      - "gunicorn"
+      - "uwsgi"
+      - "celery:"
+      - "streamlit:"
+    description: "Python web applications (Django, Flask, FastAPI, etc.)"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $PYTHON_PID"
+      - "gunicorn --graceful-timeout 30"
+      - "uwsgi --stop /tmp/uwsgi.pid"
+      - "pkill -SIGTERM -f python"
+
+  # PHP Applications
+  - serverType: php
+    priority: 70
+    patterns:
+      - "php:"
+      - "apache-php"
+      - "nginx-php"
+      - "fpm"
+      - "laravel"
+      - "symfony"
+      - "wordpress"
+      - "drupal:"
+      - "magento:"
+    description: "PHP web applications (Laravel, Symfony, WordPress, etc.)"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $PHP_FPM_PID"
+      - "php-fpm -q"
+      - "service php-fpm stop"
+
+  # Tomcat/Java App Servers
+  - serverType: tomcat
+    priority: 65
+    patterns:
+      - "tomcat"
+      - "jetty"
+      - "glassfish:"
+      - "payara:"
+    description: "Java application servers"
+    gracefulShutdownCommands:
+      - "catalina.sh stop"
+      - "shutdown.sh"
+      - "asadmin stop-domain"
+
+  # Nginx Web Server
+  - serverType: nginx
+    priority: 60
+    patterns:
+      - "nginx"
+      - "openresty:"
+      - "kong:"
+    description: "Nginx web server"
+    gracefulShutdownCommands:
+      - "nginx -s quit"
+      - "service nginx stop"
+      - "systemctl stop nginx"
+
+  # Apache Web Server
+  - serverType: apache
+    priority: 55
+    patterns:
+      - "apache"
+      - "httpd"
+      - "xampp:"
+      - "lampp:"
+    description: "Apache HTTP Server"
+    gracefulShutdownCommands:
+      - "apachectl graceful-stop"
+      - "httpd -k graceful-stop"
+      - "service apache2 stop"
+
+  # Ruby Applications
+  - serverType: ruby
+    priority: 50
+    patterns:
+      - "ruby:"
+      - "rails:"
+      - "sinatra:"
+      - "puma:"
+      - "unicorn:"
+    description: "Ruby applications (Rails, Sinatra, etc.)"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $RUBY_PID"
+      - "pumactl stop"
+      - "unicorn -E production -c /etc/unicorn.rb -D"
+
+  # .NET Applications
+  - serverType: dotnet
+    priority: 45
+    patterns:
+      - "dotnet:"
+      - "aspnet:"
+      - "mcr.microsoft.com/dotnet"
+      - "mono:"
+    description: ".NET Core/Framework applications"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $DOTNET_PID"
+      - "dotnet stop"
+
+  # Rust Applications
+  - serverType: rust
+    priority: 40
+    patterns:
+      - "rust:"
+      - "cargo:"
+      - "actix:"
+      - "rocket:"
+      - "warp:"
+    description: "Rust applications"
+    gracefulShutdownCommands:
+      - "kill -SIGTERM $RUST_PID"
+      - "cargo stop"
+
+# Custom Rules (User-defined)
+customRules:
+  # Add custom detection rules here
+  # Example:
+  # - serverType: custom
+  #   priority: 35
+  #   patterns:
+  #     - "myapp:"
+  #   description: "Custom application"
+  #   gracefulShutdownCommands:
+  #     - "custom-shutdown-command"
+
+# Configuration Options
+options:
+  # Enable longest match first algorithm
+  longestMatchFirst: true
+  
+  # Confidence thresholds
+  confidenceThresholds:
+    high: 0.9
+    medium: 0.7
+    low: 0.5
+  
+  # Default timeout for graceful shutdown
+  gracefulShutdownTimeout: 30
+  
+  # Enable caching of detection results
+  enableCache: true
+  cacheTimeout: 300 # seconds

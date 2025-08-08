@@ -1,0 +1,206 @@
+---
+# Pod A - Persistent Workload (Performance Tier)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: persistent-app-a
+  namespace: default
+  labels:
+    app: persistent-app-a
+    tier: performance
+    scaling-type: persistent
+    traffic-pattern: baseline
+spec:
+  replicas: 1  # Always running
+  selector:
+    matchLabels:
+      app: persistent-app-a
+  template:
+    metadata:
+      labels:
+        app: persistent-app-a
+        tier: performance
+        scaling-type: persistent
+        traffic-pattern: baseline
+    spec:
+      nodeSelector:
+        tier: performance
+      containers:
+      - name: nginx-persistent
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        env:
+        - name: SERVICE_NAME
+          value: "persistent-app-a"
+        - name: POD_ROLE
+          value: "baseline-persistent"
+        command: ["/bin/sh"]
+        args:
+          - -c
+          - |
+            mkdir -p /usr/share/nginx/html &&
+            cat > /usr/share/nginx/html/index.html << 'EOF'
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Persistent App A - Baseline Workload</title>
+            </head>
+            <body>
+                <h1>Persistent App A</h1>
+                <p>Status: Always-On Baseline Workload</p>
+                <p>Node Tier: performance (control-plane)</p>
+                <p>Role: Performance baseline validation</p>
+                <p>Start Time: $(date)</p>
+                <div id="metrics">
+                    <h3>Metrics</h3>
+                    <p>Uptime: Continuous</p>
+                    <p>Load Type: Steady baseline</p>
+                </div>
+            </body>
+            </html>
+            EOF
+            cat > /usr/share/nginx/html/health << 'EOF'
+            OK
+            EOF
+            nginx -g 'daemon off;'
+---
+# Pod B - Persistent Workload (Standard Tier)  
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: persistent-app-b
+  namespace: default
+  labels:
+    app: persistent-app-b
+    tier: standard
+    scaling-type: persistent
+    traffic-pattern: baseline
+spec:
+  replicas: 1  # Always running
+  selector:
+    matchLabels:
+      app: persistent-app-b
+  template:
+    metadata:
+      labels:
+        app: persistent-app-b
+        tier: standard
+        scaling-type: persistent  
+        traffic-pattern: baseline
+    spec:
+      nodeSelector:
+        tier: standard
+      containers:
+      - name: nginx-persistent
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 30
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        env:
+        - name: SERVICE_NAME
+          value: "persistent-app-b"
+        - name: POD_ROLE
+          value: "baseline-persistent"
+        command: ["/bin/sh"]
+        args:
+          - -c
+          - |
+            mkdir -p /usr/share/nginx/html &&
+            cat > /usr/share/nginx/html/index.html << 'EOF'
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Persistent App B - Baseline Workload</title>
+            </head>
+            <body>
+                <h1>Persistent App B</h1>
+                <p>Status: Always-On Baseline Workload</p>
+                <p>Node Tier: standard (worker1)</p>
+                <p>Role: Standard tier validation</p>
+                <p>Start Time: $(date)</p>
+                <div id="metrics">
+                    <h3>Metrics</h3>
+                    <p>Uptime: Continuous</p>
+                    <p>Load Type: Steady baseline</p>
+                </div>
+            </body>
+            </html>
+            EOF
+            cat > /usr/share/nginx/html/health << 'EOF'
+            OK
+            EOF
+            nginx -g 'daemon off;'
+---
+# Service for Pod A
+apiVersion: v1
+kind: Service
+metadata:
+  name: persistent-app-a-service
+  namespace: default
+  labels:
+    app: persistent-app-a
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 80
+    protocol: TCP
+  selector:
+    app: persistent-app-a
+---
+# Service for Pod B
+apiVersion: v1
+kind: Service
+metadata:
+  name: persistent-app-b-service
+  namespace: default
+  labels:
+    app: persistent-app-b
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8081
+    targetPort: 80
+    protocol: TCP
+  selector:
+    app: persistent-app-b

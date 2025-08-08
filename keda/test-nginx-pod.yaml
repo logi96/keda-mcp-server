@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nginx-intelligence-test
+  namespace: default
+  labels:
+    scaling-type: zero-scaling
+    app: nginx-test
+  annotations:
+    skuber-plus.io/graceful-termination: "enabled"
+    test.skuber-plus.io/server-type: "nginx"
+    test.skuber-plus.io/test-purpose: "e2e-validation"
+spec:
+  containers:
+  - name: nginx-container
+    image: nginx:latest
+    ports:
+    - containerPort: 80
+  restartPolicy: Never

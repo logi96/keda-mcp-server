@@ -1,0 +1,103 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: persistent-app-a
+  namespace: default
+  labels:
+    app: persistent-app-a
+    tier: standard
+    scaling-type: persistent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: persistent-app-a
+  template:
+    metadata:
+      labels:
+        app: persistent-app-a
+        tier: standard
+        scaling-type: persistent
+    spec:
+      nodeSelector:
+        tier: standard
+      containers:
+      - name: nginx
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        env:
+        - name: NGINX_PORT
+          value: "80"
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /usr/share/nginx/html/index.html
+          subPath: index.html
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: persistent-app-a-config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: persistent-app-a-config
+  namespace: default
+data:
+  index.html: |
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Persistent App A</title>
+    </head>
+    <body>
+        <h1>Persistent Application A</h1>
+        <p>Status: Always Running (NOT zero scaling target)</p>
+        <p>Node Tier: standard (worker1)</p>
+        <p>Purpose: Baseline persistent workload</p>
+        <p>Timestamp: <span id="timestamp"></span></p>
+        <script>
+            document.getElementById('timestamp').innerHTML = new Date().toISOString();
+            setInterval(function() {
+                document.getElementById('timestamp').innerHTML = new Date().toISOString();
+            }, 1000);
+        </script>
+    </body>
+    </html>
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: persistent-app-a-service
+  namespace: default
+  labels:
+    app: persistent-app-a
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 80
+    protocol: TCP
+  selector:
+    app: persistent-app-a

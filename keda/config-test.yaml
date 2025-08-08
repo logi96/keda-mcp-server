@@ -1,0 +1,87 @@
+# config-test.yaml - Test configuration for KEDA+CA MCP Server
+
+mcp:
+  transport: "stdio"
+  port: 3333
+
+keda:
+  namespace: "keda"
+  version:
+    autoDetect: true
+    core: "2.16.0"
+    httpAddon: "0.9.0"
+  scaling:
+    defaultMinReplicas: 0    # Enable zero scaling
+    defaultMaxReplicas: 20   # Higher max for testing
+    scaledownPeriod: 60      # Faster scale-down for testing
+    targetConcurrency: 50    # Lower threshold for testing
+  httpAddon:
+    enabled: true
+    interceptor:
+      minReplicas: 1
+      maxReplicas: 100
+
+kubernetes:
+  kubeconfig: ""           # Auto-discover from environment
+  context: ""              # Use default context
+
+# Webhook configuration for graceful pod termination
+webhook:
+  enabled: true
+  port: 8443
+  certDir: "/etc/certs"
+  tlsCertFile: "tls.crt"
+  tlsPrivateKeyFile: "tls.key"
+  webhookName: "graceful-termination-webhook"
+  webhookNamespace: "keda"
+  failurePolicy: "Ignore"  # Use "Ignore" for testing, "Fail" for production
+  gracefulTermination:
+    terminationGracePeriodSeconds: 60
+    preStopDelaySeconds: 30
+    annotationKey: "skuber-plus.io/graceful-termination"
+
+# CA integration settings (Phase 1)
+clusterAutoscaler:
+  namespace: "kube-system"
+  version: "v1.21.0"
+  cloudProvider: "generic"  # For testing
+  nodeGroups:
+    - name: "test-node-group"
+      minSize: 1
+      maxSize: 10
+      desiredSize: 3
+
+# Descheduler settings (Phase 2)
+descheduler:
+  namespace: "kube-system"
+  version: "v0.28.1"
+  schedule: "0 */1 * * *"    # Every hour for testing
+  policies:
+    - name: "RemoveDuplicates"
+      enabled: true
+      parameters:
+        excludeOwnerKinds:
+          - "ReplicaSet"
+    - name: "LowNodeUtilization"
+      enabled: true
+      parameters:
+        thresholds:
+          cpu: 20
+          memory: 20
+        targetThresholds:
+          cpu: 50
+          memory: 50
+    - name: "RemovePodsViolatingNodeAffinity"
+      enabled: false
+    - name: "RemovePodsViolatingInterPodAntiAffinity"
+      enabled: false
+
+# Test environment settings
+test:
+  timeouts:
+    installation: "10m"
+    scaling: "5m"
+    policy_execution: "2m"
+  mockMode: true           # Enable mock responses for CI/CD
+  logLevel: "debug"
+  enableBenchmarks: true

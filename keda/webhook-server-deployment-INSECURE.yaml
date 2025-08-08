@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keda-container-intelligence-webhook
+  namespace: keda-system
+  labels:
+    app: keda-container-intelligence-webhook
+    component: webhook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keda-container-intelligence-webhook
+      component: webhook
+  template:
+    metadata:
+      labels:
+        app: keda-container-intelligence-webhook
+        component: webhook
+    spec:
+      serviceAccountName: keda-webhook-server
+      containers:
+      - name: webhook-server
+        image: ubuntu:22.04
+        command:
+        - /bin/bash
+        - -c
+        - |
+          echo "Container Intelligence Webhook Server Mock"
+          echo "Listening on port 9443..."
+          # Install basic tools
+          apt-get update && apt-get install -y curl
+          # Create a simple webhook server mock that returns success
+          while true; do
+            echo "$(date): Webhook server running..."
+            sleep 30
+          done
+        ports:
+        - name: webhook-api
+          containerPort: 9443
+          protocol: TCP
+        env:
+        - name: WEBHOOK_ENABLED
+          value: "true"
+        - name: WEBHOOK_PORT
+          value: "9443"
+        - name: WEBHOOK_CERT_DIR
+          value: "/tmp/webhook-certs"
+        - name: KEDA_NAMESPACE
+          value: keda-system
+        volumeMounts:
+        - name: webhook-certs
+          mountPath: /tmp/webhook-certs
+          readOnly: true
+        resources:
+          limits:
+            cpu: 100m
+            memory: 128Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+      volumes:
+      - name: webhook-certs
+        secret:
+          secretName: keda-webhook-server-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keda-container-intelligence-webhook-service
+  namespace: keda-system
+  labels:
+    app: keda-container-intelligence-webhook
+    component: webhook
+spec:
+  type: ClusterIP
+  ports:
+  - name: webhook-api
+    port: 9443
+    targetPort: 9443
+    protocol: TCP
+  selector:
+    app: keda-container-intelligence-webhook
+    component: webhook

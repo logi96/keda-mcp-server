@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keda-webhook-server
+  namespace: keda-system
+  labels:
+    app: keda-webhook-server
+    component: webhook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keda-webhook-server
+      component: webhook
+  template:
+    metadata:
+      labels:
+        app: keda-webhook-server
+        component: webhook
+    spec:
+      serviceAccountName: keda-webhook-server
+      containers:
+      - name: webhook-server
+        image: keda-mcp-server:latest
+        ports:
+        - name: webhook-api
+          containerPort: 9443
+          protocol: TCP
+        env:
+        - name: WEBHOOK_ENABLED
+          value: "true"
+        - name: WEBHOOK_PORT
+          value: "9443"
+        - name: WEBHOOK_CERT_DIR
+          value: "/tmp/webhook-certs"
+        - name: KEDA_NAMESPACE
+          value: keda-system
+        volumeMounts:
+        - name: webhook-certs
+          mountPath: /tmp/webhook-certs
+          readOnly: true
+        resources:
+          limits:
+            cpu: 100m
+            memory: 128Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+      volumes:
+      - name: webhook-certs
+        secret:
+          secretName: keda-webhook-server-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keda-webhook-server
+  namespace: keda-system
+  labels:
+    app: keda-webhook-server
+    component: webhook
+spec:
+  type: ClusterIP
+  ports:
+  - name: webhook-api
+    port: 443
+    targetPort: 9443
+    protocol: TCP
+  selector:
+    app: keda-webhook-server
+    component: webhook
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keda-webhook-server
+  namespace: keda-system
+  labels:
+    app: keda-webhook-server
+    component: webhook

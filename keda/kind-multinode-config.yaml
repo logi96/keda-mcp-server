@@ -1,0 +1,48 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: keda-test-multinode
+nodes:
+  # Control plane node
+  - role: control-plane
+    kubeadmConfigPatches:
+    - |
+      kind: InitConfiguration
+      nodeRegistration:
+        kubeletExtraArgs:
+          node-labels: "node-type=control-plane"
+  
+  # Worker node 1 - Standard tier (minimal spec)
+  - role: worker
+    kubeadmConfigPatches:
+    - |
+      kind: JoinConfiguration
+      nodeRegistration:
+        kubeletExtraArgs:
+          node-labels: "tier=standard,node-type=worker,performance=low"
+  
+  # Worker node 2 - Performance tier (high spec)  
+  - role: worker
+    kubeadmConfigPatches:
+    - |
+      kind: JoinConfiguration
+      nodeRegistration:
+        kubeletExtraArgs:
+          node-labels: "tier=performance,node-type=worker,performance=high"
+
+# Enable feature gates for KEDA testing
+kubeadmConfigPatches:
+- |
+  kind: ClusterConfiguration
+  apiServer:
+    extraArgs:
+      feature-gates: "CustomResourceValidationExpressions=true"
+  controllerManager:
+    extraArgs:
+      feature-gates: "CustomResourceValidationExpressions=true"
+  scheduler:
+    extraArgs:
+      feature-gates: "CustomResourceValidationExpressions=true"
+- |
+  kind: KubeletConfiguration
+  featureGates:
+    CustomResourceValidationExpressions: true

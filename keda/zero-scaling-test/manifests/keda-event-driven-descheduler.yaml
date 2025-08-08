@@ -1,0 +1,241 @@
+---
+# KEDA Event-Driven Descheduler Implementation
+# Advanced approach using Prometheus metrics to trigger Descheduler only when needed
+
+# Prometheus metrics for node resource imbalance detection
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: descheduler-prometheus-queries
+  namespace: kube-system
+data:
+  queries.yaml: |
+    # Node CPU utilization variance query
+    # Triggers when CPU utilization difference between nodes > 30%
+    cpu_imbalance: |
+      (
+        max(100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)) -
+        min(100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100))
+      )
+    
+    # Node Memory utilization variance query  
+    # Triggers when Memory utilization difference between nodes > 25%
+    memory_imbalance: |
+      (
+        max((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) -
+        min((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100)
+      )
+    
+    # Pod distribution imbalance
+    # Triggers when pod count difference between nodes > 5 pods
+    pod_imbalance: |
+      (
+        max(count by (node) (kube_pod_info{node!=""})) - 
+        min(count by (node) (kube_pod_info{node!=""}))
+      )
+
+---
+# KEDA ScaledJob for Event-Driven Descheduler
+apiVersion: keda.sh/v1alpha1
+kind: ScaledJob
+metadata:
+  name: event-driven-descheduler
+  namespace: kube-system
+  labels:
+    app: event-driven-descheduler
+    version: v2.0-keda
+spec:
+  jobTargetRef:
+    template:
+      metadata:
+        labels:
+          app: event-driven-descheduler
+      spec:
+        serviceAccountName: descheduler-sa
+        restartPolicy: OnFailure
+        containers:
+        - name: descheduler
+          image: registry.k8s.io/descheduler/descheduler:v0.29.0
+          command:
+          - "/bin/descheduler"
+          args:
+          - "--policy-config-file=/policy-dir/policy.yaml"
+          - "--logging-format=text"
+          - "--v=3"
+          - "--dry-run=false"
+          - "--descheduling-interval=0"  # Single execution per job
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 200m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+          - mountPath: /policy-dir
+            name: policy-volume
+          env:
+          - name: TRIGGER_REASON
+            value: "resource-imbalance-detected"
+        volumes:
+        - configMap:
+            name: descheduler-policy-configmap
+          name: policy-volume
+        nodeSelector:
+          kubernetes.io/os: linux
+  
+  # Advanced KEDA scaling configuration
+  pollingInterval: 30                    # Check every 30 seconds
+  successfulJobsHistoryLimit: 5          # Keep 5 successful job records
+  failedJobsHistoryLimit: 3              # Keep 3 failed job records
+  maxReplicaCount: 1                     # Only one descheduler job at a time
+  scalingStrategy:
+    strategy: "default"                  # Default KEDA scaling strategy
+
+  triggers:
+  # Trigger 1: CPU Utilization Imbalance
+  - type: prometheus
+    metadata:
+      serverAddress: http://prometheus-server.prometheus.svc.cluster.local:9090
+      metricName: node_cpu_utilization_variance
+      threshold: '30'  # Trigger when CPU difference > 30%
+      activationThreshold: '20'  # Activate when difference > 20%
+      query: |
+        (
+          max(100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100)) -
+          min(100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100))
+        )
+  
+  # Trigger 2: Memory Utilization Imbalance
+  - type: prometheus  
+    metadata:
+      serverAddress: http://prometheus-server.prometheus.svc.cluster.local:9090
+      metricName: node_memory_utilization_variance
+      threshold: '25'  # Trigger when Memory difference > 25%
+      activationThreshold: '15'  # Activate when difference > 15%
+      query: |
+        (
+          max((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) -
+          min((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100)
+        )
+  
+  # Trigger 3: Pod Distribution Imbalance
+  - type: prometheus
+    metadata:
+      serverAddress: http://prometheus-server.prometheus.svc.cluster.local:9090
+      metricName: pod_distribution_variance
+      threshold: '5'   # Trigger when pod count difference > 5
+      activationThreshold: '3'   # Activate when difference > 3
+      query: |
+        (
+          max(count by (node) (kube_pod_info{node!=""})) - 
+          min(count by (node) (kube_pod_info{node!=""}))
+        )
+
+  # Trigger 4: Fallback Time-based (Safety net)
+  - type: cron
+    metadata:
+      timezone: Asia/Seoul
+      start: "0 */6 * * *"    # Every 6 hours as fallback
+      end: "0 1/6 * * *"      # Run for 1 minute every 6 hours
+
+---
+# Enhanced Descheduler Policy for Event-Driven Execution  
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: descheduler-policy-event-driven
+  namespace: kube-system
+data:
+  policy.yaml: |
+    apiVersion: "descheduler/v1alpha1"
+    kind: "DeschedulerPolicy"
+    strategies:
+      # More aggressive strategies for event-driven execution
+      "RemoveDuplicates":
+        enabled: true
+        params:
+          removeDuplicates:
+            excludeOwnerKinds:
+            - "ReplicaSet"
+      
+      "RemovePodsViolatingNodeAffinity":
+        enabled: true
+        params:
+          nodeAffinityType:
+            - "requiredDuringSchedulingIgnoredDuringExecution"
+      
+      "RemovePodsViolatingNodeTaints":
+        enabled: true
+        params:
+          includePodswithMustNotToleratePreferredTaints: true
+      
+      "LowNodeUtilization":
+        enabled: true  
+        params:
+          nodeResourceUtilizationThresholds:
+            thresholds:
+              "cpu": 15      # More sensitive threshold
+              "memory": 15   # More sensitive threshold  
+            targetThresholds:
+              "cpu": 60      # Higher target for better distribution
+              "memory": 60   # Higher target for better distribution
+      
+      "HighNodeUtilization":
+        enabled: true         # Enable for event-driven optimization
+        params:
+          nodeResourceUtilizationThresholds:
+            thresholds:
+              "cpu": 85      # Threshold for over-utilized nodes
+              "memory": 85   # Threshold for over-utilized nodes
+      
+      "RemoveFailedPods":
+        enabled: true
+        params:
+          failedPods:
+            includeInitContainers: true
+            excludeOwnerKinds:
+            - "Job"
+            minPodLifetimeSeconds: 3600  # 1 hour
+      
+      "RemovePodsHavingTooManyRestarts":
+        enabled: true
+        params:
+          podsHavingTooManyRestarts:
+            podRestartThreshold: 50
+            includingInitContainers: true
+
+    # Target specific nodes for optimization
+    nodeSelector: "kubernetes.io/os=linux"
+    evictFailedBarePods: true
+    evictLocalStoragePods: true
+    evictSystemCriticalPods: false
+    ignorePVCPods: false
+    maxNoOfPodsToEvictPerNode: 10        # Increased for event-driven execution
+    maxNoOfPodsToEvictPerNamespace: 20   # Increased for event-driven execution
+
+---
+# Service Monitor for Descheduler Metrics (Optional)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: event-driven-descheduler-monitor
+  namespace: kube-system
+  labels:
+    app: event-driven-descheduler
+spec:
+  selector:
+    matchLabels:
+      app: event-driven-descheduler
+  endpoints:
+  - port: metrics
+    interval: 30s
+    path: /metrics

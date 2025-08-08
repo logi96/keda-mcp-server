@@ -1,0 +1,206 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zero-app-e
+  namespace: default
+  labels:
+    app: zero-app-e
+    tier: performance
+    scaling-type: zero-scaling
+    traffic-pattern: traffic2-independent
+spec:
+  replicas: 0  # Zero scaling target
+  selector:
+    matchLabels:
+      app: zero-app-e
+  template:
+    metadata:
+      labels:
+        app: zero-app-e
+        tier: performance
+        scaling-type: zero-scaling
+        traffic-pattern: traffic2-independent
+    spec:
+      nodeSelector:
+        tier: performance
+      containers:
+      - name: nginx-custom
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            cpu: 50m
+            memory: 64Mi
+        # Quick startup configuration
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 3
+          periodSeconds: 10
+          timeoutSeconds: 2
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 1
+          periodSeconds: 3
+          timeoutSeconds: 1
+        env:
+        - name: SERVICE_NAME
+          value: "zero-app-e"
+        - name: SERVICE_TYPE
+          value: "zero-scaling-independent"
+        # Setup custom content
+        command: ["/bin/sh"]
+        args:
+          - -c
+          - |
+            # Install required tools
+            apk add --no-cache curl jq &&
+            
+            # Create custom HTML content
+            mkdir -p /usr/share/nginx/html &&
+            cat > /usr/share/nginx/html/index.html << 'EOF'
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Zero App E - Independent Service</title>
+                <style>
+                    body { font-family: Arial, sans-serif; margin: 40px; }
+                    .status { color: #28a745; font-weight: bold; }
+                    .metrics { background: #f8f9fa; padding: 20px; border-radius: 5px; }
+                </style>
+            </head>
+            <body>
+                <h1>Zero Scaling App E</h1>
+                <p class="status">Status: Zero Scaling Target (Traffic2 Independent)</p>
+                <p><strong>Node Tier:</strong> performance (worker2)</p>
+                <p><strong>Pattern:</strong> Independent traffic (no internal calls)</p>
+                <p><strong>Start Time:</strong> <span id="start-time"></span></p>
+                
+                <div class="metrics">
+                    <h3>Service Metrics</h3>
+                    <p><strong>Memory:</strong> 32Mi request / 64Mi limit</p>
+                    <p><strong>CPU:</strong> 20m request / 50m limit</p>
+                    <p><strong>Startup:</strong> Ultra-fast (1s readiness)</p>
+                </div>
+                
+                <h3>API Endpoints</h3>
+                <ul>
+                    <li><a href="/health">Health Check</a></li>
+                    <li><a href="/metrics">Metrics</a></li>
+                    <li><a href="/info">Service Info</a></li>
+                </ul>
+                
+                <p><em>This service operates independently with no downstream dependencies.</em></p>
+                
+                <script>
+                    document.getElementById('start-time').innerHTML = new Date().toISOString();
+                </script>
+            </body>
+            </html>
+            EOF
+            
+            # Create health endpoint
+            cat > /usr/share/nginx/html/health << 'EOF'
+            OK
+            EOF
+            
+            # Create metrics endpoint
+            cat > /usr/share/nginx/html/metrics << 'EOF'
+            {
+              "service": "zero-app-e",
+              "type": "zero-scaling-independent",
+              "replicas": 0,
+              "startup_time": "ultra-fast",
+              "dependencies": "none",
+              "traffic_pattern": "traffic2-independent"
+            }
+            EOF
+            
+            # Create info endpoint
+            cat > /usr/share/nginx/html/info << 'EOF'
+            {
+              "name": "zero-app-e",
+              "description": "Independent zero-scaling service for Traffic2 pattern",
+              "node_tier": "performance",
+              "target_worker": "worker2",
+              "scaling_behavior": "0 to N based on external traffic",
+              "characteristics": ["independent", "fast-startup", "lightweight"]
+            }
+            EOF
+            
+            # Start nginx
+            nginx -g 'daemon off;'
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d/default.conf
+          subPath: nginx.conf
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: zero-app-e-config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zero-app-e-config
+  namespace: default
+data:
+  nginx.conf: |
+    server {
+        listen 80;
+        server_name localhost;
+        
+        location / {
+            root /usr/share/nginx/html;
+            index index.html;
+        }
+        
+        location /health {
+            root /usr/share/nginx/html;
+            add_header Content-Type text/plain;
+        }
+        
+        location /metrics {
+            root /usr/share/nginx/html;
+            add_header Content-Type application/json;
+        }
+        
+        location /info {
+            root /usr/share/nginx/html;
+            add_header Content-Type application/json;
+        }
+        
+        # Enable gzip for better performance
+        gzip on;
+        gzip_types text/html text/css application/json;
+        
+        # Fast startup optimizations
+        keepalive_timeout 30;
+        sendfile on;
+        tcp_nopush on;
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zero-app-e-service
+  namespace: default
+  labels:
+    app: zero-app-e
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8084
+    targetPort: 80
+    protocol: TCP
+  selector:
+    app: zero-app-e

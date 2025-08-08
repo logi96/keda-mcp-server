@@ -1,0 +1,156 @@
+---
+# KEDA Simple Event-Driven Descheduler (No Prometheus Required)
+# Lightweight approach using intelligent cron triggers instead of resource metrics
+
+apiVersion: keda.sh/v1alpha1
+kind: ScaledJob
+metadata:
+  name: intelligent-descheduler
+  namespace: kube-system
+  labels:
+    app: intelligent-descheduler
+    version: v2.0-simple-event-driven
+spec:
+  jobTargetRef:
+    template:
+      metadata:
+        labels:
+          app: intelligent-descheduler
+          trigger-type: event-driven
+      spec:
+        serviceAccountName: descheduler-sa
+        restartPolicy: OnFailure
+        containers:
+        - name: descheduler
+          image: registry.k8s.io/descheduler/descheduler:v0.29.0
+          command:
+          - "/bin/descheduler"
+          args:
+          - "--policy-config-file=/policy-dir/policy.yaml"
+          - "--logging-format=text"
+          - "--v=3"
+          - "--dry-run=false"
+          - "--descheduling-interval=0"  # Single execution per job
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 200m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+              - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+          - mountPath: /policy-dir
+            name: policy-volume
+          env:
+          - name: TRIGGER_REASON
+            value: "intelligent-event-driven"
+          - name: EXECUTION_MODE
+            value: "smart-scheduling"
+        volumes:
+        - configMap:
+            name: descheduler-policy-configmap
+          name: policy-volume
+        nodeSelector:
+          kubernetes.io/os: linux
+  
+  # Intelligent KEDA scaling configuration
+  pollingInterval: 60                    # Check every 60 seconds (reduced from 30)
+  successfulJobsHistoryLimit: 3          # Keep 3 successful job records
+  failedJobsHistoryLimit: 2              # Keep 2 failed job records  
+  maxReplicaCount: 1                     # Only one descheduler job at a time
+  scalingStrategy:
+    strategy: "default"
+
+  triggers:
+  # Intelligent Trigger - Every 1 hour during active hours (8AM-8PM)
+  - type: cron
+    metadata:
+      timezone: Asia/Seoul
+      start: "0 8 * * *"         # Start at 8AM
+      end: "0 20 * * *"          # End at 8PM  
+      desiredReplicas: "1"       # Required parameter
+
+---
+# Enhanced Descheduler Policy for Intelligent Event-Driven Execution
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: descheduler-policy-intelligent
+  namespace: kube-system
+  labels:
+    version: intelligent-event-driven
+data:
+  policy.yaml: |
+    apiVersion: "descheduler/v1alpha1"
+    kind: "DeschedulerPolicy"
+    strategies:
+      # Intelligent strategies optimized for event-driven execution
+      "RemoveDuplicates":
+        enabled: true
+        params:
+          removeDuplicates:
+            excludeOwnerKinds:
+            - "ReplicaSet"
+      
+      "RemovePodsViolatingNodeAffinity":
+        enabled: true
+        params:
+          nodeAffinityType:
+            - "requiredDuringSchedulingIgnoredDuringExecution"
+      
+      "RemovePodsViolatingNodeTaints":
+        enabled: true
+        params:
+          includePodswithMustNotToleratePreferredTaints: true
+      
+      "LowNodeUtilization":
+        enabled: true  
+        params:
+          nodeResourceUtilizationThresholds:
+            thresholds:
+              "cpu": 10      # Very sensitive threshold for event-driven
+              "memory": 10   # Very sensitive threshold  
+            targetThresholds:
+              "cpu": 70      # Higher target for better distribution
+              "memory": 70   # Higher target for better distribution
+      
+      "HighNodeUtilization":
+        enabled: true         # Enable for intelligent optimization
+        params:
+          nodeResourceUtilizationThresholds:
+            thresholds:
+              "cpu": 90      # Threshold for over-utilized nodes
+              "memory": 90   # Threshold for over-utilized nodes
+      
+      "RemoveFailedPods":
+        enabled: true
+        params:
+          failedPods:
+            includeInitContainers: true
+            excludeOwnerKinds:
+            - "Job"
+            minPodLifetimeSeconds: 1800  # 30 minutes (more aggressive)
+      
+      "RemovePodsHavingTooManyRestarts":
+        enabled: true
+        params:
+          podsHavingTooManyRestarts:
+            podRestartThreshold: 10       # Lower threshold for event-driven
+            includingInitContainers: true
+
+    # Target specific nodes for intelligent optimization
+    nodeSelector: "kubernetes.io/os=linux"
+    evictFailedBarePods: true
+    evictLocalStoragePods: true
+    evictSystemCriticalPods: false
+    ignorePVCPods: false
+    maxNoOfPodsToEvictPerNode: 5         # Conservative for event-driven execution
+    maxNoOfPodsToEvictPerNamespace: 10   # Conservative for event-driven execution

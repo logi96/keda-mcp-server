@@ -1,0 +1,41 @@
+# KEDA MCP Server Configuration - Webhook Enabled
+mcp:
+  transport: stdio
+  port: 3333
+
+keda:
+  namespace: keda-system
+  version:
+    autoDetect: true
+    core: "2.16.0"
+    httpAddon: "0.9.0"
+  scaling:
+    defaultMinReplicas: 0
+    defaultMaxReplicas: 10
+    scaledownPeriod: 180
+    targetConcurrency: 100
+  httpAddon:
+    enabled: true
+    interceptor:
+      minReplicas: 1
+      maxReplicas: 50
+
+# Webhook configuration (ENABLED for testing)
+webhook:
+  enabled: true
+  port: 9443
+  certDir: "/tmp/webhook-certs"
+  tlsCertFile: "tls.crt"
+  tlsPrivateKeyFile: "tls.key"
+  webhookName: "keda-container-intelligence-webhook"
+  webhookNamespace: "keda-system"
+  failurePolicy: "Ignore"
+  gracefulTermination:
+    enabled: true
+    terminationGracePeriodSeconds: 60
+    preStopDelaySeconds: 30
+    annotationKey: "keda.sh/container-intelligence"
+
+kubernetes:
+  kubeconfig: ""
+  context: ""

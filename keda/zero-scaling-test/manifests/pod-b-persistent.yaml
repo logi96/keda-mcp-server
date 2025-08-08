@@ -1,0 +1,70 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: persistent-app-b
+  namespace: default
+  labels:
+    app: persistent-app-b
+    tier: performance
+    scaling-type: persistent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: persistent-app-b
+  template:
+    metadata:
+      labels:
+        app: persistent-app-b
+        tier: performance
+        scaling-type: persistent
+    spec:
+      nodeSelector:
+        tier: performance
+      containers:
+      - name: httpbin
+        image: kennethreitz/httpbin:latest
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        livenessProbe:
+          httpGet:
+            path: /status/200
+            port: 80
+          initialDelaySeconds: 15
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /status/200
+            port: 80
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        env:
+        - name: SERVICE_NAME
+          value: "persistent-app-b"
+        - name: SERVICE_TYPE
+          value: "persistent"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: persistent-app-b-service
+  namespace: default
+  labels:
+    app: persistent-app-b
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8081
+    targetPort: 80
+    protocol: TCP
+  selector:
+    app: persistent-app-b

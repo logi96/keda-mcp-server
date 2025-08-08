@@ -1,0 +1,50 @@
+# KEDA MCP Server Configuration
+
+mcp:
+  transport: stdio      # stdio | http
+  port: 3333           # HTTP port when transport is "http"
+
+keda:
+  # KEDA installation namespace
+  namespace: keda-system
+  
+  # Version configuration
+  version:
+    autoDetect: true   # Auto-detect based on K8s version
+    core: "2.16.0"     # KEDA core version (used when autoDetect=false)
+    httpAddon: "0.9.0" # HTTP add-on version
+
+  # Zero scaling defaults
+  scaling:
+    defaultMinReplicas: 0      # Zero scaling (scale to 0)
+    defaultMaxReplicas: 10     # Maximum replicas
+    scaledownPeriod: 180       # Scale down period in seconds (3 minutes)
+    targetConcurrency: 100     # Target concurrent requests
+
+  # HTTP Add-on configuration
+  httpAddon:
+    enabled: true
+    interceptor:
+      minReplicas: 1
+      maxReplicas: 50
+
+# Webhook configuration (Mutating Admission Controller)
+webhook:
+  enabled: false
+  port: 9443
+  certDir: "/etc/webhook-certs"
+  tlsCertFile: "tls.crt"
+  tlsPrivateKeyFile: "tls.key"
+  webhookName: "keda-container-intelligence-webhook"
+  webhookNamespace: "keda-system"
+  failurePolicy: "Fail"
+  gracefulTermination:
+    enabled: true
+    terminationGracePeriodSeconds: 60
+    preStopDelaySeconds: 30
+    annotationKey: "keda.sh/container-intelligence"
+  
+# Kubernetes connection (optional - auto-discovered)
+kubernetes:
+  kubeconfig: ""  # Path to kubeconfig (empty = auto-discover)
+  context: ""     # Specific context to use (empty = default)

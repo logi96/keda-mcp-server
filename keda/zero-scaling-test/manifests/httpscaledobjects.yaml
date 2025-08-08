@@ -1,0 +1,65 @@
+---
+# HTTPScaledObject for Pod C (Traffic1 Entry)
+apiVersion: http.keda.sh/v1alpha1
+kind: HTTPScaledObject
+metadata:
+  name: zero-app-c-httpscaledobject
+  namespace: default
+  labels:
+    app: zero-app-c
+    scaling-type: http-zero-scaling
+spec:
+  hosts:
+  - zero-app-c-service.default.svc.cluster.local
+  scaleTargetRef:
+    name: zero-app-c
+    service: zero-app-c-service
+    port: 8082
+  replicas:
+    min: 0
+    max: 10
+  scaledownPeriod: 60
+
+---
+# HTTPScaledObject for Pod D (Traffic1 Chain)  
+apiVersion: http.keda.sh/v1alpha1
+kind: HTTPScaledObject
+metadata:
+  name: zero-app-d-httpscaledobject
+  namespace: default
+  labels:
+    app: zero-app-d
+    scaling-type: http-zero-scaling
+spec:
+  hosts:
+  - zero-app-d-service.default.svc.cluster.local
+  scaleTargetRef:
+    name: zero-app-d
+    service: zero-app-d-service
+    port: 8083
+  replicas:
+    min: 0
+    max: 10
+  scaledownPeriod: 60
+
+---
+# HTTPScaledObject for Pod E (Traffic2 Independent)
+apiVersion: http.keda.sh/v1alpha1  
+kind: HTTPScaledObject
+metadata:
+  name: zero-app-e-httpscaledobject
+  namespace: default
+  labels:
+    app: zero-app-e
+    scaling-type: http-zero-scaling
+spec:
+  hosts:
+  - zero-app-e-service.default.svc.cluster.local
+  scaleTargetRef:
+    name: zero-app-e
+    service: zero-app-e-service
+    port: 8084
+  replicas:
+    min: 0
+    max: 10
+  scaledownPeriod: 60

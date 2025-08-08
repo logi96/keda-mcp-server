@@ -1,0 +1,110 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Binary executables
+keda-webhook-server
+keda-mcp-server
+server
+tls-fix
+/keda/keda-webhook-server
+/keda/keda-mcp-server
+/keda/server
+/keda/tls-fix
+/keda/cmd/server
+/keda/cmd/tls-fix
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+*.cov
+coverage.html
+coverage.txt
+
+# Dependency directories
+vendor/
+
+# Go workspace files
+go.work
+go.work.sum
+
+# Archives
+*.tar
+*.tar.gz
+*.zip
+*.rar
+
+# Logs
+*.log
+logs/
+*.log.*
+
+# Test results
+test-results/
+test-output/
+*.test.json
+
+# IDE specific files
+.idea/
+*.swp
+*.swo
+*~
+.vscode/
+*.sublime-workspace
+
+# OS specific files
+.DS_Store
+Thumbs.db
+
+# Local development
+.serena/
+.claude/
+.env
+.env.local
+*.local.yaml
+*-local.yaml
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+*.bak
+*.backup
+*.old
+
+# Certificates (keep examples, exclude generated)
+*.pem
+*.key
+*.crt
+*.csr
+!examples/**/*.pem
+!examples/**/*.key
+
+# Build artifacts
+dist/
+build/
+_output/
+
+# Debug files
+debug
+debug.test
+*.pprof
+
+# Configuration with secrets
+config-secret.yaml
+config-prod.yaml
+secrets/
+
+# Kubernetes generated files
+*.kubeconfig
+kubeconfig
+
+# MCP server specific
+mcp-server.pid
+webhook-server.pid

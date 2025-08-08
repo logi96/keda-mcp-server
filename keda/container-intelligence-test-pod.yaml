@@ -1,0 +1,68 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nginx-test-pod
+  namespace: default
+  labels:
+    scaling-type: zero-scaling  # This should trigger the webhook
+  annotations:
+    graceful-termination: enabled  # This should trigger Container Intelligence
+spec:
+  containers:
+  - name: nginx-server
+    image: nginx:latest
+    ports:
+    - containerPort: 80
+    resources:
+      limits:
+        cpu: 100m
+        memory: 128Mi
+      requests:
+        cpu: 50m
+        memory: 64Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: django-test-pod
+  namespace: default
+  labels:
+    scaling-type: zero-scaling
+  annotations:
+    graceful-termination: enabled
+spec:
+  containers:
+  - name: django-app
+    image: django:latest
+    ports:
+    - containerPort: 8000
+    resources:
+      limits:
+        cpu: 100m
+        memory: 128Mi
+      requests:
+        cpu: 50m
+        memory: 64Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: jetty-test-pod
+  namespace: default
+  labels:
+    scaling-type: zero-scaling
+  annotations:
+    graceful-termination: enabled
+spec:
+  containers:
+  - name: jetty-server
+    image: jetty:11-jre11
+    ports:
+    - containerPort: 8080
+    resources:
+      limits:
+        cpu: 100m
+        memory: 128Mi
+      requests:
+        cpu: 50m
+        memory: 64Mi

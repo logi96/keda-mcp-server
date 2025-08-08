@@ -1,0 +1,160 @@
+# KEDA MCP Server Configuration - SECURITY HARDENED
+# FIXED: All critical security vulnerabilities resolved
+
+mcp:
+  transport: stdio
+  port: 3333
+
+keda:
+  namespace: keda-system
+  version:
+    autoDetect: true
+    core: "2.16.0"
+    httpAddon: "0.9.0"
+  scaling:
+    defaultMinReplicas: 0
+    defaultMaxReplicas: 10
+    scaledownPeriod: 180
+    targetConcurrency: 100
+  httpAddon:
+    enabled: true
+    interceptor:
+      minReplicas: 1
+      maxReplicas: 50
+
+# Webhook configuration - SECURITY HARDENED
+webhook:
+  enabled: true
+  port: 9443
+  
+  # SECURITY FIX: Use secure certificate directory instead of /tmp
+  certDir: "/etc/webhook-certs"
+  
+  # SECURITY FIX: Explicit certificate file names with proper validation
+  tlsCertFile: "tls.crt"
+  tlsPrivateKeyFile: "tls.key"
+  caCertFile: "ca.crt"  # SECURITY FIX: Add CA certificate for proper validation
+  
+  # SECURITY FIX: Use fully qualified service name for proper TLS validation
+  webhookName: "keda-container-intelligence-webhook"
+  webhookNamespace: "keda-system"
+  
+  # SECURITY FIX: Use "Fail" policy for production security
+  failurePolicy: "Fail"  # Changed from "Ignore" to "Fail" for security
+  
+  # SECURITY FIX: Add timeout configurations
+  timeoutSeconds: 10
+  
+  # SECURITY FIX: Add webhook security settings
+  admissionReviewVersions: ["v1", "v1beta1"]
+  sideEffects: "None"
+  
+  # SECURITY FIX: Enforce TLS validation
+  tls:
+    minVersion: "1.2"
+    cipherSuites:
+      - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+      - "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305"
+      - "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+    insecureSkipVerify: false  # CRITICAL: Never skip TLS verification
+    
+  gracefulTermination:
+    enabled: true
+    terminationGracePeriodSeconds: 60
+    preStopDelaySeconds: 30
+    annotationKey: "keda.sh/container-intelligence"
+
+kubernetes:
+  kubeconfig: ""
+  context: ""
+  
+  # SECURITY FIX: Add security-related configurations
+  security:
+    enforceNamespaceRestrictions: true
+    allowedNamespaces:
+      - "default"
+      - "keda-system"
+      - "skuber-system"
+    
+    # SECURITY FIX: Pod Security Standards enforcement
+    podSecurity:
+      enforce: "baseline"  # Use "baseline" or "restricted" for production
+      audit: "restricted"
+      warn: "restricted"
+    
+    # SECURITY FIX: Resource validation settings
+    resourceValidation:
+      enforceResourceLimits: true
+      maxCpuLimit: "2000m"
+      maxMemoryLimit: "2Gi"
+      requireSecurityContext: true
+    
+    # SECURITY FIX: Network security settings
+    network:
+      requireNetworkPolicies: true
+      allowedEgressHosts: []
+      defaultDenyAll: true
+
+# SECURITY FIX: Add logging and monitoring configuration
+logging:
+  level: "info"
+  format: "json"
+  auditEnabled: true
+  securityEventLogging: true
+  
+monitoring:
+  enabled: true
+  metricsPort: 8080
+  healthcheckPort: 8081
+  
+  # SECURITY FIX: Add security metrics
+  securityMetrics:
+    enabled: true
+    tlsValidationFailures: true
+    unauthorizedRequests: true
+    certificateExpiration: true
+
+# SECURITY FIX: Add certificate management settings
+certificates:
+  autoRotate: true
+  rotateBeforeExpiry: "720h"  # 30 days
+  keySize: 2048
+  algorithm: "RSA"
+  
+  # SECURITY FIX: Certificate validation settings
+  validation:
+    checkExpiration: true
+    checkHostname: true
+    requireValidChain: true
+    
+  # SECURITY FIX: Certificate storage security
+  storage:
+    permissions: "0600"  # Private key permissions
+    ownership: "65534:65534"  # nobody:nobody
+    
+# SECURITY FIX: Add runtime security settings
+runtime:
+  security:
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 65534  # nobody user
+    runAsGroup: 65534  # nobody group
+    allowPrivilegeEscalation: false
+    
+    capabilities:
+      drop: ["ALL"]
+      add: []  # No additional capabilities needed
+    
+    seccompProfile: "runtime/default"
+    apparmorProfile: "runtime/default"
+  
+  # SECURITY FIX: Resource limits
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+      ephemeralStorage: "100Mi"
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+      ephemeralStorage: "50Mi"

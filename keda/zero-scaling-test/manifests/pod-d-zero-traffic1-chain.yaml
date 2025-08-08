@@ -1,0 +1,113 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zero-app-d
+  namespace: default
+  labels:
+    app: zero-app-d
+    tier: performance
+    scaling-type: zero-scaling
+    traffic-pattern: traffic1-chain
+spec:
+  replicas: 0  # Zero scaling target
+  selector:
+    matchLabels:
+      app: zero-app-d
+  template:
+    metadata:
+      labels:
+        app: zero-app-d
+        tier: performance
+        scaling-type: zero-scaling
+        traffic-pattern: traffic1-chain
+    spec:
+      nodeSelector:
+        tier: performance
+      containers:
+      - name: httpbin
+        image: kennethreitz/httpbin:latest
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: 30m
+            memory: 48Mi
+          limits:
+            cpu: 100m
+            memory: 96Mi
+        # Quick startup configuration
+        livenessProbe:
+          httpGet:
+            path: /status/200
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 3
+        readinessProbe:
+          httpGet:
+            path: /status/200
+            port: 80
+          initialDelaySeconds: 3
+          periodSeconds: 5
+          timeoutSeconds: 2
+        env:
+        - name: SERVICE_NAME
+          value: "zero-app-d"
+        - name: SERVICE_TYPE
+          value: "zero-scaling-chain"
+        - name: CALLER_SERVICE
+          value: "zero-app-c"
+        # Override to add custom endpoint
+        command: ["/bin/sh"]
+        args:
+          - -c
+          - |
+            # Create custom endpoints
+            mkdir -p /app/custom
+            cat > /app/custom/chain-info.py << 'EOF'
+            from flask import Flask, jsonify
+            import os
+            import datetime
+            
+            app = Flask(__name__)
+            
+            @app.route('/chain-info')
+            def chain_info():
+                return jsonify({
+                    'service': 'zero-app-d',
+                    'type': 'zero-scaling-chain',
+                    'node_tier': 'performance',
+                    'caller': 'zero-app-c',
+                    'startup_time': datetime.datetime.now().isoformat(),
+                    'status': 'active'
+                })
+            
+            if __name__ == '__main__':
+                app.run(host='0.0.0.0', port=5000)
+            EOF
+            
+            # Start both httpbin and custom service
+            python /app/custom/chain-info.py &
+            exec gunicorn -b 0.0.0.0:80 httpbin:app
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zero-app-d-service
+  namespace: default
+  labels:
+    app: zero-app-d
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8083
+    targetPort: 80
+    protocol: TCP
+  - name: custom
+    port: 5000
+    targetPort: 5000
+    protocol: TCP
+  selector:
+    app: zero-app-d

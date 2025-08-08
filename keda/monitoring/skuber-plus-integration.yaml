@@ -1,0 +1,439 @@
+---
+# skuber-plus Host-Agent Integration for KEDA Container Intelligence
+# Provides centralized monitoring and cost optimization coordination
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: skuber-plus-keda-integration
+  namespace: keda-system
+  labels:
+    app: skuber-plus-integration
+    component: monitoring
+data:
+  integration-config.yaml: |
+    # Host-Agent coordination settings
+    hostAgent:
+      enabled: true
+      reportingInterval: 60s
+      metricsEndpoint: "https://host.skuber-plus.io:8443/metrics"
+      
+    # KEDA-specific metrics forwarding
+    kedaMetrics:
+      containerIntelligence:
+        accuracy: true
+        detectionStats: true
+        performanceMetrics: true
+        costOptimization: true
+      
+      webhook:
+        requestMetrics: true
+        latencyMetrics: true
+        errorRates: true
+        securityEvents: true
+    
+    # Cost optimization integration
+    costOptimization:
+      enabled: true
+      currency: "USD"
+      
+      # Resource cost estimates (per hour)
+      resourceCosts:
+        cpu: 0.023  # per vCPU hour
+        memory: 0.005  # per GB hour
+        storage: 0.0001  # per GB hour
+      
+      # Savings calculations
+      calculations:
+        gracefulTermination:
+          avgPodLifetime: 300s  # 5 minutes saved per pod
+          costSavingRatio: 0.15  # 15% cost reduction
+        
+        zeroScaling:
+          idleTimeReduction: 0.80  # 80% idle time elimination
+          infrastructureSavings: 0.60  # 60% infrastructure cost reduction
+
+---
+# Agent DaemonSet with enhanced monitoring capabilities
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: skuber-plus-keda-agent
+  namespace: keda-system
+  labels:
+    app: skuber-plus-agent
+    component: monitoring
+spec:
+  selector:
+    matchLabels:
+      name: skuber-plus-keda-agent
+  template:
+    metadata:
+      labels:
+        name: skuber-plus-keda-agent
+        component: monitoring
+    spec:
+      serviceAccountName: skuber-plus-agent
+      hostNetwork: true
+      hostPID: true
+      containers:
+      - name: agent
+        image: skuber-plus/agent:latest
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65534
+          capabilities:
+            drop: ["ALL"]
+          readOnlyRootFilesystem: true
+        env:
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: CLUSTER_NAME
+          value: "{{ .Values.clusterName }}"
+        - name: KEDA_MONITORING_ENABLED
+          value: "true"
+        - name: HOST_ENDPOINT
+          value: "https://host.skuber-plus.io:8443"
+        volumeMounts:
+        - name: proc
+          mountPath: /host/proc
+          readOnly: true
+        - name: sys
+          mountPath: /host/sys
+          readOnly: true
+        - name: config
+          mountPath: /etc/agent
+          readOnly: true
+        resources:
+          limits:
+            cpu: 200m
+            memory: 200Mi
+          requests:
+            cpu: 100m
+            memory: 100Mi
+      volumes:
+      - name: proc
+        hostPath:
+          path: /proc
+      - name: sys
+        hostPath:
+          path: /sys
+      - name: config
+        configMap:
+          name: skuber-plus-keda-integration
+
+---
+# Service Monitor for skuber-plus Agent metrics
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: skuber-plus-keda-agent
+  namespace: keda-system
+  labels:
+    app: skuber-plus-agent
+    component: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: skuber-plus-agent
+  endpoints:
+  - port: metrics
+    interval: 30s
+    path: /metrics
+    relabelings:
+    - sourceLabels: [__meta_kubernetes_pod_node_name]
+      targetLabel: node
+    - sourceLabels: [__meta_kubernetes_namespace]
+      targetLabel: kubernetes_namespace
+
+---
+# Multi-cluster federation service for Host coordination
+apiVersion: v1
+kind: Service
+metadata:
+  name: keda-federation-endpoint
+  namespace: keda-system
+  labels:
+    app: keda-federation
+    component: host-coordination
+spec:
+  type: ClusterIP
+  ports:
+  - name: federation
+    port: 9090
+    targetPort: 9090
+  - name: metrics
+    port: 8080
+    targetPort: 8080
+  selector:
+    app: prometheus
+    component: federation
+
+---
+# Federation configuration for Host reporting
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-federation-keda
+  namespace: monitoring
+data:
+  federation.yml: |
+    global:
+      scrape_interval: 30s
+      evaluation_interval: 30s
+      external_labels:
+        cluster: ${CLUSTER_NAME}
+        region: ${CLUSTER_REGION}
+        environment: ${CLUSTER_ENVIRONMENT}
+
+    # Federation endpoint for Host aggregation
+    scrape_configs:
+    - job_name: 'federate-to-host'
+      scrape_interval: 30s
+      honor_labels: true
+      metrics_path: '/federate'
+      scheme: https
+      tls_config:
+        ca_file: /etc/ssl/certs/ca-certificates.crt
+        cert_file: /etc/ssl/certs/client.crt
+        key_file: /etc/ssl/private/client.key
+      params:
+        'match[]':
+          # KEDA Container Intelligence metrics for Host
+          - '{job="keda-container-intelligence-webhook"}'
+          - '{__name__=~"keda_container_intelligence_.*"}'
+          - '{__name__=~"keda_webhook_.*"}'
+          - '{__name__=~"skuber_plus_keda_.*"}'
+          # Cost and efficiency metrics
+          - '{__name__=~"skuber_plus_.*_cost_.*"}'
+          - '{__name__=~"skuber_plus_.*_efficiency_.*"}'
+          # Security and compliance metrics
+          - '{__name__=~".*_security_violations_.*"}'
+          - '{__name__=~".*_tls_cert_.*"}'
+      static_configs:
+      - targets:
+        - 'host.skuber-plus.io:9090'
+
+---
+# Cost optimization rules for skuber-plus integration
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: skuber-plus-keda-cost-rules
+  namespace: keda-system
+spec:
+  groups:
+  - name: skuber_plus_keda_cost.rules
+    interval: 60s
+    rules:
+    # Real-time cost savings from graceful termination
+    - record: skuber_plus:keda_graceful_termination_savings_hourly
+      expr: |
+        (
+          rate(keda_webhook_mutations_applied_total{mutation_type="graceful_termination"}[1h]) * 3600 * 0.001
+        ) * 0.023  # Cost per terminated pod * CPU cost per hour
+
+    # Container Intelligence efficiency savings
+    - record: skuber_plus:keda_intelligence_efficiency_savings_hourly
+      expr: |
+        (
+          (keda_container_intelligence_detection_accuracy_percent / 100) *
+          rate(keda_webhook_mutations_applied_total[1h]) * 3600 * 0.005
+        )  # Accuracy-weighted savings
+
+    # Zero-scaling cost optimization
+    - record: skuber_plus:keda_zero_scaling_savings_hourly
+      expr: |
+        sum by (cluster) (
+          (keda_scaledobject_scaling_replicas == 0) * 0.028
+        )  # Cost per scaled-to-zero replica per hour
+
+    # Total KEDA cost optimization impact
+    - record: skuber_plus:keda_total_savings_hourly
+      expr: |
+        skuber_plus:keda_graceful_termination_savings_hourly +
+        skuber_plus:keda_intelligence_efficiency_savings_hourly +
+        skuber_plus:keda_zero_scaling_savings_hourly
+
+    # Multi-cluster aggregation
+    - record: skuber_plus:multi_cluster_keda_health
+      expr: |
+        avg by (cluster) (up{job="keda-container-intelligence-webhook"})
+
+    # Performance efficiency ratio
+    - record: skuber_plus:keda_performance_efficiency
+      expr: |
+        (
+          (rate(keda_webhook_admission_requests_total{status="success"}[5m]) /
+           rate(keda_webhook_admission_requests_total[5m])) * 100
+        ) *
+        (keda_container_intelligence_detection_accuracy_percent / 100)
+
+---
+# Dashboard for skuber-plus Host integration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: skuber-plus-host-dashboard
+  namespace: monitoring
+data:
+  dashboard.json: |
+    {
+      "dashboard": {
+        "title": "skuber-plus KEDA Intelligence - Multi-Cluster Overview",
+        "tags": ["skuber-plus", "keda", "multi-cluster", "cost-optimization"],
+        "panels": [
+          {
+            "title": "Multi-Cluster KEDA Health",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "skuber_plus:multi_cluster_keda_health",
+                "legendFormat": "{{cluster}}"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "thresholds": {
+                  "steps": [
+                    {"color": "red", "value": 0},
+                    {"color": "green", "value": 0.9}
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "title": "Total Cost Savings (All Clusters)",
+            "type": "timeseries",
+            "targets": [
+              {
+                "expr": "sum(skuber_plus:keda_total_savings_hourly)",
+                "legendFormat": "Total $/hour"
+              },
+              {
+                "expr": "sum(skuber_plus:keda_total_savings_hourly) * 24 * 30",
+                "legendFormat": "Projected $/month"
+              }
+            ]
+          },
+          {
+            "title": "Container Intelligence Accuracy by Cluster",
+            "type": "heatmap",
+            "targets": [
+              {
+                "expr": "keda_container_intelligence_detection_accuracy_percent",
+                "legendFormat": "{{cluster}}"
+              }
+            ]
+          },
+          {
+            "title": "Performance Efficiency Across Clusters",
+            "type": "bargauge",
+            "targets": [
+              {
+                "expr": "skuber_plus:keda_performance_efficiency",
+                "legendFormat": "{{cluster}}"
+              }
+            ]
+          }
+        ]
+      }
+    }
+
+---
+# Automated reporting service for business metrics
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keda-cost-report
+  namespace: keda-system
+spec:
+  schedule: "0 9 * * MON"  # Weekly on Monday at 9 AM
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: keda-report-generator
+          containers:
+          - name: report-generator
+            image: skuber-plus/report-generator:latest
+            env:
+            - name: PROMETHEUS_ENDPOINT
+              value: "http://prometheus:9090"
+            - name: REPORT_PERIOD
+              value: "7d"
+            - name: OUTPUT_FORMAT
+              value: "pdf,json"
+            - name: RECIPIENTS
+              value: "cfo@company.io,cto@company.io"
+            command:
+            - /bin/sh
+            - -c
+            - |
+              echo "Generating KEDA Container Intelligence weekly cost report..."
+              
+              # Query metrics for the past week
+              SAVINGS_TOTAL=$(curl -s "${PROMETHEUS_ENDPOINT}/api/v1/query?query=sum(increase(skuber_plus:keda_total_savings_hourly[7d]))")
+              ACCURACY_AVG=$(curl -s "${PROMETHEUS_ENDPOINT}/api/v1/query?query=avg_over_time(keda_container_intelligence_detection_accuracy_percent[7d])")
+              MUTATIONS_TOTAL=$(curl -s "${PROMETHEUS_ENDPOINT}/api/v1/query?query=sum(increase(keda_webhook_mutations_applied_total[7d]))")
+              
+              # Generate comprehensive report
+              python3 /app/generate_report.py \
+                --savings="${SAVINGS_TOTAL}" \
+                --accuracy="${ACCURACY_AVG}" \
+                --mutations="${MUTATIONS_TOTAL}" \
+                --period="7d" \
+                --output-dir="/reports" \
+                --template="keda-intelligence"
+              
+              # Send report via email/Slack
+              /app/send_report.sh
+            volumeMounts:
+            - name: reports
+              mountPath: /reports
+          volumes:
+          - name: reports
+            emptyDir: {}
+          restartPolicy: OnFailure
+
+---
+# ServiceAccount for report generation
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keda-report-generator
+  namespace: keda-system
+
+---
+# ClusterRole for metrics access
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: keda-metrics-reader
+rules:
+- apiGroups: [""]
+  resources: ["services", "endpoints", "pods"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["monitoring.coreos.com"]
+  resources: ["prometheuses", "servicemonitors"]
+  verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: keda-report-generator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: keda-metrics-reader
+subjects:
+- kind: ServiceAccount
+  name: keda-report-generator
+  namespace: keda-system
